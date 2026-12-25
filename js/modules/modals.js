@@ -663,9 +663,7 @@ export function showCorrectionModal(customerId, transaction, onConfirm) {
 }
 
 function renderAdminProductRows() {
-    const transactions = storage.getTransactions();
     return storage.getProducts().map(product => {
-        const hasHistory = transactions.some(transaction => transaction.productId === product.id);
         return `
             <form class="admin-product-row" data-product-form data-product-id="${escapeHtml(product.id)}">
                 <div class="admin-product-fields">
@@ -691,8 +689,7 @@ function renderAdminProductRows() {
                         </label>
                     </div>
                     <button type="submit">Lagre</button>
-                    <button type="button" data-remove-product="${escapeHtml(product.id)}" ${hasHistory ? 'disabled title="Produktet er brukt i transaksjonshistorikk"' : ''}>Fjern</button>
-                    ${hasHistory ? '<span class="admin-product-note">I bruk i historikk – kan ikke fjernes</span>' : ''}
+                    <button type="button" data-remove-product="${escapeHtml(product.id)}">Fjern</button>
                 </div>
             </form>
         `;
@@ -970,12 +967,8 @@ export function showAdminModal() {
             'danger',
             async () => {
                 try {
-                    const removed = await storage.removeProduct(product.id);
-                    if (!removed) {
-                        showToast('Produktet er brukt i historikk og kan ikke fjernes', 'warning');
-                    } else {
-                        showToast(`${product.name} fjernet fra menyen`, 'success');
-                    }
+                    await storage.removeProduct(product.id);
+                    showToast(`${product.name} fjernet fra menyen`, 'success');
                     refreshUI();
                     showAdminModal();
                 } catch (error) {

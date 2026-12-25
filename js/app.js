@@ -16,7 +16,8 @@ import {
     formatDateTime,
     updateClock,
     showToast,
-    setButtonLoading
+    setButtonLoading,
+    setProductView
 } from './modules/ui.js';
 import { showModal, closeModal, showConfirmModal, showCustomerModal, showHistoryModal, showCorrectionModal, showSettlementModal, showReportsModal, showAdminModal } from './modules/modals.js';
 import { getActiveCustomerId, setActiveCustomerId, clearActiveCustomerId } from './modules/state.js';
@@ -164,6 +165,18 @@ function setupEventListeners() {
 
     // Add Customer
     el.getElementById('add-customer-btn')?.addEventListener('click', () => showCustomerModal());
+
+    // Product list view toggle (Normal / Medlem)
+    const normalBtn = el.getElementById('product-view-normal');
+    const memberBtn = el.getElementById('product-view-member');
+    const setProductViewUi = (view) => {
+        setProductView(view);
+        normalBtn?.setAttribute('aria-selected', String(view === 'normal'));
+        memberBtn?.setAttribute('aria-selected', String(view === 'member'));
+        renderProducts(handleProductClick);
+    };
+    normalBtn?.addEventListener('click', () => setProductViewUi('normal'));
+    memberBtn?.addEventListener('click', () => setProductViewUi('member'));
 
     // Active Customer Actions
     el.getElementById('undo-btn')?.addEventListener('click', handleUndoLast);

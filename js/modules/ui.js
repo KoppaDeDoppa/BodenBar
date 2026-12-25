@@ -39,7 +39,12 @@ export function updateClock() {
     if (elements.currentTime) elements.currentTime.textContent = new Date().toLocaleTimeString('nb-NO');
 }
 export function renderProducts(onClick) {
-    if (elements.productsGrid) elements.productsGrid.innerHTML = storage.getProducts().map(p => `<button data-product="${escapeHtml(p.id)}" data-price="${p.price}"><span class="product-icon">${escapeHtml(p.icon)}</span><div>${escapeHtml(p.name)}<br>${p.price===0?'Gratis':formatCurrency(p.price)}</div>${p.member || p.fat ? `<small class="product-badges">${p.member ? '<span class="product-badge">Medlem</span>' : ''}${p.fat ? '<span class="product-badge">Fat</span>' : ''}</small>` : ''}</button>`).join('');
+    if (elements.productsGrid) {
+        const products = storage.getProducts().filter((p) =>
+            productView === 'normal' ? !p.member : productView === 'member' ? p.member : true
+        );
+        elements.productsGrid.innerHTML = products.map(p => `<button data-product="${escapeHtml(p.id)}" data-price="${p.price}"><span class="product-icon">${escapeHtml(p.icon)}</span><div>${escapeHtml(p.name)}<br>${p.price===0?'Gratis':formatCurrency(p.price)}</div>${p.member || p.fat ? `<small class="product-badges">${p.member ? '<span class="product-badge">Medlem</span>' : ''}${p.fat ? '<span class="product-badge">Fat</span>' : ''}</small>` : ''}</button>`).join('');
+    }
     elements.productsGrid?.querySelectorAll('[data-product]').forEach(b => b.onclick = () => onClick(b.dataset.product));
 }
 export function renderDashboard(s = {}) {
@@ -192,3 +197,10 @@ export const throttle = (f, d) => {
         }
     };
 };
+
+let productView = 'all';
+
+export function setProductView(view) {
+    if (view !== 'normal' && view !== 'member' && view !== 'all') return;
+    productView = view;
+}

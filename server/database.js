@@ -93,8 +93,42 @@ function openDatabase(filename = process.env.DATABASE_PATH || './data/bodenbar.s
         db.prepare("INSERT OR IGNORE INTO metadata (key, value) VALUES ('revision', '1')").run();
     });
     seed();
+
+    // Give every existing normal product a free member twin, idempotent (WHERE NOT EXISTS).
+    // Runs on every open so newly added products get twins immediately; also cleans up
+    // legacy member twins created with random IDs by an older version of POST /products.
+    ensureMemberTwins(db);
+
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
     return db;
+}
+
+// Insert a free member twin for every normal product that lacks one. Idempotent.
+// Used at every open and after /admin/clear re-seeds DEFAULT_PRODUCTs.
+function ensureMemberTwins(db) {
+    const products = db.prepare('SELECT id, name, icon, fat FROM products WHERE member = 0').all();
+    if (!products.length) return;
+    const insertTwin = db.prepare(`
+        INSERT INTO products (id, name, price, icon, member, fat)
+        SELECT ?, ?, 0, ?, 1, ?
+        WHERE NOT EXISTS (SELECT 1 FROM products WHERE id = ?)
+    `);
+    const twin = db.transaction(() => products.forEach((p) => insertTwin.run(`${p.id}-member`, p.name, p.icon, Number(p.fat), `${p.id}-member`)));
+    twin();
+
+    // Clean up legacy member twins created with random IDs by an older POST /products.
+    // After ensureMemberTwins has created the consistent "${id}-member" twin for every
+    // normal product, any member product without "-member" suffix that shares a name
+    // with a normal product is a duplicate and safe to remove.
+    db.prepare(`
+        DELETE FROM products AS p
+        WHERE p.member = 1
+          AND p.id NOT LIKE '%-member'
+          AND EXISTS (
+              SELECT 1 FROM products AS np
+              WHERE np.member = 0 AND np.name = p.name
+          )
+    `).run();
 }
 
 function bumpRevision(db) {
@@ -172,4 +206,4 @@ function getState(db, user) {
     return { estimatedKeg: estimatedKeg.get(db), revision: getRevision(db), user: { id: user.id, username: user.username, role: user.role }, customers, transactions, products, settings: getSettings(db), dailyStats: stats };
 }
 
-module.exports = { DEFAULT_PRODUCTS, DEFAULT_SETTINGS, openDatabase, bumpRevision, getRevision, getSettings, getState };
+module.exports = { DEFAULT_PRODUCTS, DEFAULT_SETTINGS, openDatabase, ensureMemberTwins, bumpRevision, getRevision, getSettings, getState };

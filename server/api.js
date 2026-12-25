@@ -4,7 +4,7 @@ const estimatedKeg = require('./estimated-keg');
 const { generateReport } = require('./sales-report');
 const { renderSalesPdf } = require('./sales-report-pdf');
 const {
-    DEFAULT_PRODUCTS, DEFAULT_SETTINGS, bumpRevision, getRevision, getSettings, getState
+    DEFAULT_PRODUCTS, DEFAULT_SETTINGS, bumpRevision, getRevision, getSettings, getState, ensureMemberTwins
 } = require('./database');
 const { listBackups, readBackup, BACKUP_DIR } = require('./backup');
 const {
@@ -375,6 +375,14 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
         const product = validateProduct({ ...req.body, id: crypto.randomUUID() });
         db.prepare('INSERT INTO products (id, name, price, icon, member, fat) VALUES (?, ?, ?, ?, ?, ?)')
             .run(product.id, product.name, product.price, product.icon, Number(product.member), Number(product.fat));
+        if (!product.member) {
+            const twinId = `${product.id}-member`;
+            db.prepare(`
+                INSERT INTO products (id, name, price, icon, member, fat)
+                SELECT ?, ?, 0, ?, 1, ?
+                WHERE NOT EXISTS (SELECT 1 FROM products WHERE id = ?)
+            `).run(twinId, product.name, product.icon, Number(product.fat), twinId);
+        }
         bumpRevision(db);
         res.status(201).json(product);
     });
@@ -390,9 +398,6 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
     });
 
     router.delete('/products/:id', ...adminOnly, (req, res) => {
-        if (db.prepare('SELECT 1 FROM transactions WHERE product_id = ? LIMIT 1').get(req.params.id)) {
-            return res.status(409).json({ error: 'Produktet er brukt i historikken og kan ikke fjernes.' });
-        }
         const result = db.transaction(() => {
             const deleted = db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id);
             estimatedKeg.prune(db);
@@ -570,6 +575,7 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
             db.prepare('DELETE FROM products').run();
             const insert = db.prepare('INSERT INTO products (id, name, price, icon, member, fat) VALUES (?, ?, ?, ?, ?, ?)');
             DEFAULT_PRODUCTS.forEach(product => insert.run(product.id, product.name, product.price, product.icon, Number(product.member), Number(product.fat)));
+            ensureMemberTwins(db);
             estimatedKeg.retain(db, retainedKeg);
             db.prepare('DELETE FROM settings').run();
             Object.entries(DEFAULT_SETTINGS).forEach(([key, value]) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(value)));

@@ -15,6 +15,28 @@
     padding-right: var(--space-xs);
 }
 
+#product-view-tabs {
+    display: flex;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-md);
+    flex-wrap: wrap;
+}
+#product-view-tabs button {
+    padding: var(--space-xs) var(--space-md);
+    border: 2px solid var(--color-border);
+    background: var(--bg-tertiary);
+    color: var(--color-text-muted);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+}
+#product-view-tabs button[aria-selected="true"] {
+    background: var(--bg-primary);
+    color: var(--color-text);
+    border-color: var(--color-text);
+}
+
 .product-btn {
     display: flex;
     align-items: center;
