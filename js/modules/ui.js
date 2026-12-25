@@ -113,6 +113,15 @@ export function renderCustomerList(cs, active, onSelect, onArchive, onUnarchive,
     const counts = customerItemCounts();
     const list = archived ? elements.archivedCustomerList : paid ? elements.paidCustomerList : elements.activeCustomerList;
     const filtered = cs.filter(c => archived ? c.archived : paid ? !c.archived && c.balance === 0 && storage.hasMadePayment(c.id) : !c.archived && (c.balance !== 0 || !storage.hasMadePayment(c.id)));
+    if (paid) {
+        const lastPaid = new Map();
+        for (const t of storage.getTransactions()) {
+            if (t.type === 'payment') lastPaid.set(t.customerId, new Date(t.timestamp));
+        }
+        filtered.sort((a, b) => (lastPaid.get(b.id) || 0) - (lastPaid.get(a.id) || 0));
+    } else {
+        filtered.sort((a, b) => a.name.localeCompare(b.name));
+    }
     list.innerHTML = filtered.map(c => `<li data-customer-id="${c.id}" aria-selected="${c.id===active}"><div><div class="customer-name-line"><span class="customer-list-name">${escapeHtml(c.name)}</span>${renderItemCounts(counts.get(c.id))}</div><span class="customer-list-balance">${formatCurrency(c.balance)}</span></div><div><button type="button" data-action="${archived?'unarchive':'archive'}" aria-label="${archived?'Gjenopprett':'Arkiver'} kunde">${archived?'Gjenopprett':'Arkiver'}</button><button type="button" data-action="delete" aria-label="Slett kunde">Slett</button></div></li>`).join('') || '<li>Ingen kunder</li>';
     list.querySelectorAll('[data-customer-id]').forEach(li => {
         li.onclick = e => {

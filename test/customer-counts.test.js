@@ -40,6 +40,7 @@ test('customer list counts purchases by product and follows order changes', asyn
             return elements.get('active-customer-list').innerHTML;
         };
         let html = render();
+        assert.ok(html.indexOf('data-customer-id="two"') < html.indexOf('data-customer-id="one"'), 'customers sorted alphabetically');
         assert.match(html, /🍺 ×2/);
         assert.match(html, /Saft &lt;stor&gt; ×1/);
         assert.match(html, /🍺 ×1/);
@@ -74,6 +75,40 @@ test('customer list counts purchases by product and follows order changes', asyn
         assert.match(products, /class="product-badge">Medlem<\/span><span class="product-badge">Fat/);
         storage.state.transactions = [];
         assert.doesNotMatch(render(), /customer-item-counts/);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('paid customer list is ordered by last payment, most recent first', async () => {
+    const storageUrl = moduleUrl(fs.readFileSync(path.join(__dirname, '../js/modules/storage.js'), 'utf8'));
+    const { storage } = await import(storageUrl);
+    const source = fs.readFileSync(path.join(__dirname, '../js/modules/ui.js'), 'utf8')
+        .replace("'./storage.js'", JSON.stringify(storageUrl));
+    const ui = await import(moduleUrl(source));
+    const elements = new Map();
+    const previousDocument = global.document;
+    global.document = {
+        getElementById(id) {
+            if (!elements.has(id)) elements.set(id, { innerHTML: '', querySelectorAll: () => [] });
+            return elements.get(id);
+        },
+        createElement() {
+            return { textContent: '', get innerHTML() {
+                return this.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            } };
+        }
+    };
+    try {
+        ui.initElements();
+        const customers = [{ id: 'one', name: 'Kunde', balance: 0 }, { id: 'two', name: 'Andre', balance: 0 }];
+        storage.state.transactions = [
+            { customerId: 'one', type: 'payment', productId: 'beer', timestamp: '2026-01-01T10:00:00' },
+            { customerId: 'two', type: 'payment', productId: 'beer', timestamp: '2026-01-02T10:00:00' }
+        ];
+        ui.renderCustomerList(customers, null, () => {}, () => {}, () => {}, () => {}, false, true);
+        const html = elements.get('paid-customer-list').innerHTML;
+        assert.ok(html.indexOf('data-customer-id="two"') < html.indexOf('data-customer-id="one"'), 'most recent payment first');
     } finally {
         global.document = previousDocument;
     }
