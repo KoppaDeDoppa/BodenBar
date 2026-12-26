@@ -8,6 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/products.css">
     <title>BodenBar</title>
 </head>
 <body>
@@ -44,10 +45,12 @@
         <main id="main-grid">
             <!-- Left Panel: Products -->
             <section id="products-panel" aria-labelledby="products-heading">
-                <h2 id="products-heading" tabindex="-1">Produkter</h2>
-                <div id="product-view-tabs" role="tablist" aria-label="Produktvisning">
-                    <button id="product-view-normal" role="tab" aria-selected="true" data-product-view="normal">Normal</button>
-                    <button id="product-view-member" role="tab" aria-selected="false" data-product-view="member">Medlem</button>
+                <div id="products-header">
+                    <h2 id="products-heading" tabindex="-1">Produkter</h2>
+                    <div id="product-view-tabs" role="tablist" aria-label="Produktvisning">
+                        <button id="product-view-normal" role="tab" aria-selected="true" data-product-view="normal">Normal</button>
+                        <button id="product-view-member" role="tab" aria-selected="false" data-product-view="member">Medlem</button>
+                    </div>
                 </div>
                 <div id="mobile-customer-context" aria-live="polite">
                     <span>Valgt kunde</span>
