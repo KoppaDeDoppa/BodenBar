@@ -1,45 +1,5 @@
 /** Cached authoritative state backed by the same-origin LAN API. */
-const DEFAULT_PRODUCTS = [{
-    id: 'beer',
-    name: 'Øl',
-    price: 50,
-    icon: '🍺',
-    member: false,
-    fat: false
-},
-{
-    id: 'whisky',
-    name: 'Whisky',
-    price: 100,
-    icon: '🥃',
-    member: false,
-    fat: false
-},
-{
-    id: 'fegisbubbler',
-    name: 'Fegisbubbler',
-    price: 25,
-    icon: '🫧',
-    member: false,
-    fat: false
-},
-{
-    id: 'beer-member',
-    name: 'Øl til bryggerimedlem',
-    price: 0,
-    icon: '🍺',
-    member: true,
-    fat: false
-},
-{
-    id: 'whisky-member',
-    name: 'Whisky til bryggerimedlem',
-    price: 0,
-    icon: '🥃',
-    member: true,
-    fat: false
-}
-];
+const DEFAULT_PRODUCTS = [];
 const DEFAULT_SETTINGS = {
     vippsNumber: '',
     theme: 'dark'
