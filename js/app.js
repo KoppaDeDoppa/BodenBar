@@ -183,6 +183,7 @@ function setupEventListeners() {
     el.getElementById('correct-btn')?.addEventListener('click', handleCorrectPurchase);
     el.getElementById('history-btn')?.addEventListener('click', handleShowHistory);
     el.getElementById('display-payment-btn')?.addEventListener('click', handleDisplayPayment);
+    el.getElementById('credit-btn')?.addEventListener('click', handleAddCredit);
 
     // Customer list filters (desktop and mobile controls share one state)
     el.querySelectorAll('[data-customer-tab]').forEach(button => {
@@ -430,6 +431,86 @@ async function handleDisplayPayment() {
         setButtonLoading(button, false);
         renderActiveCustomer(storage.getCustomer(getActiveCustomerId()));
     }
+}
+
+// Add credit ("til gode") to the active customer's account
+function handleAddCredit() {
+    const customerId = getActiveCustomerId();
+    const customer = storage.getCustomer(customerId);
+    if (!customer) return;
+
+    const content = `
+        <div>
+            <h3 id="modal-title">Til gode</h3>
+            <button aria-label="Lukk">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+        <form id="credit-form">
+            <div>
+                <label for="credit-amount">Beløp</label>
+                <input type="number" id="credit-amount" name="amount" required min="0" step="1" placeholder="200">
+            </div>
+            <p>Beløpet settes som til gode og trekkes fra på kundens neste kjøp.</p>
+            <div>
+                <button type="button" data-modal-cancel>Avbryt</button>
+                <button type="submit" data-modal-submit>Legg til</button>
+            </div>
+        </form>
+    `;
+
+    showModal(content);
+
+    const container = document.getElementById('modals-container');
+    const overlay = container.querySelector('[data-modal-overlay]');
+    const form = document.getElementById('credit-form');
+    const cancelBtn = overlay.querySelector('[data-modal-cancel]');
+    const closeBtn = overlay.querySelector('[aria-label="Lukk"]');
+    const amountInput = document.getElementById('credit-amount');
+
+    const cleanup = () => {
+        form?.removeEventListener('submit', handleSubmit);
+        cancelBtn?.removeEventListener('click', handleCancel);
+        closeBtn?.removeEventListener('click', handleCancel);
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        const amount = parseInt(amountInput.value, 10);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            showToast('Beløpet må være mer enn 0', 'error');
+            amountInput?.focus();
+            return;
+        }
+        const submitButton = form.querySelector('[data-modal-submit]');
+        if (submitButton) submitButton.disabled = true;
+        try {
+            await storage.addCredit(customer.id, amount);
+            cleanup();
+            closeModal();
+            renderActiveCustomer(storage.getCustomer(customer.id));
+            renderCustomerLists();
+            renderDashboard(storage.getDailyStats());
+            showToast(`${formatCurrency(amount)} lagt til som til gode for ${customer.name}`, 'success');
+        } catch (error) {
+            showToast(error.message || 'Kunne ikke legge til til gode', 'error');
+        } finally {
+            if (submitButton) submitButton.disabled = false;
+        }
+    };
+
+    const handleCancel = () => {
+        cleanup();
+        closeModal();
+    };
+
+    form?.addEventListener('submit', handleSubmit);
+    cancelBtn?.addEventListener('click', handleCancel);
+    closeBtn?.addEventListener('click', handleCancel);
+    amountInput?.focus();
 }
 
 // Show History

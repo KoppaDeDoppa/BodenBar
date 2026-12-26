@@ -303,9 +303,13 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
                 id: crypto.randomUUID(), customerId, type: 'purchase', productId,
                 productName: product.name, amount: product.price, price: product.price, timestamp: new Date().toISOString()
             };
-            db.prepare(`INSERT INTO transactions (id, customer_id, type, product_id, product_name, amount, price, timestamp)
-                VALUES (@id, @customerId, @type, @productId, @productName, @amount, @price, @timestamp)`).run(transaction);
-            db.prepare('UPDATE customers SET balance = balance + ?, updated_at = ? WHERE id = ?').run(product.price, transaction.timestamp, customerId);
+            // Credit is used first; only what credit cannot cover becomes debt (saldo).
+            const creditConsumed = Math.min(customer.credit, product.price);
+            const balanceAdded = product.price - creditConsumed;
+            db.prepare(`INSERT INTO transactions (id, customer_id, type, product_id, product_name, amount, price, timestamp, credit_consumed)
+                VALUES (@id, @customerId, @type, @productId, @productName, @amount, @price, @timestamp, @creditConsumed)`).run({ ...transaction, creditConsumed });
+            db.prepare('UPDATE customers SET credit = credit - ?, balance = balance + ?, updated_at = ? WHERE id = ?')
+                .run(creditConsumed, balanceAdded, transaction.timestamp, customerId);
             transaction.consumption = estimatedKeg.purchase(db, transaction.id, productId);
             bumpRevision(db);
             return transaction;
@@ -318,20 +322,50 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
         const execute = db.transaction(() => {
             const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.customerId);
             if (!customer) badRequest('Kunde ikke funnet.');
-            if (customer.balance === 0) badRequest('Kunden har ingen saldo å gjøre opp.');
+            if (customer.balance === 0 && customer.credit === 0) badRequest('Kunden har ingen saldo å gjøre opp.');
             const isPayment = customer.balance > 0;
+            const amount = isPayment ? customer.balance : customer.credit;
             const transaction = {
                 id: crypto.randomUUID(), customerId: customer.id, type: isPayment ? 'payment' : 'correction',
                 productId: isPayment ? 'payment' : 'credit', productName: isPayment ? 'Betaling' : 'Gjenopptak',
-                amount: Math.abs(customer.balance), price: Math.abs(customer.balance), timestamp: new Date().toISOString()
+                amount, price: amount, timestamp: new Date().toISOString()
             };
             db.prepare(`INSERT INTO transactions (id, customer_id, type, product_id, product_name, amount, price, timestamp)
                 VALUES (@id, @customerId, @type, @productId, @productName, @amount, @price, @timestamp)`).run(transaction);
-            db.prepare('UPDATE customers SET balance = 0, updated_at = ? WHERE id = ?').run(transaction.timestamp, customer.id);
+            if (isPayment) {
+                // Settling a debt: zero the balance, prepaid credit is kept for future purchases.
+                db.prepare('UPDATE customers SET balance = 0, updated_at = ? WHERE id = ?').run(transaction.timestamp, customer.id);
+            } else {
+                // Paying out remaining prepaid credit.
+                db.prepare('UPDATE customers SET credit = 0, updated_at = ? WHERE id = ?').run(transaction.timestamp, customer.id);
+            }
             return transaction;
         });
         const transaction = execute();
         bumpRevision(db);
+        res.status(201).json(transaction);
+    });
+
+    // Til gode: customer pays in advance. Credit is stored separately and is
+    // consumed by purchases before any new debt is added. Adding credit never
+    // pays off existing debt.
+    router.post('/transactions/credit/:customerId', ...staffOrAdmin, (req, res) => {
+        const execute = db.transaction(() => {
+            const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.customerId);
+            if (!customer || customer.archived) badRequest('Kunden finnes ikke eller er arkivert.');
+            const amount = requireAmount(req.body?.amount, 'Beløpet');
+            if (amount === 0) badRequest('Beløpet må være mer enn 0.');
+            const transaction = {
+                id: crypto.randomUUID(), customerId: customer.id, type: 'payment',
+                productId: 'credit', productName: 'Til gode', amount, price: amount, timestamp: new Date().toISOString()
+            };
+            db.prepare(`INSERT INTO transactions (id, customer_id, type, product_id, product_name, amount, price, timestamp)
+                VALUES (@id, @customerId, @type, @productId, @productName, @amount, @price, @timestamp)`).run(transaction);
+            db.prepare('UPDATE customers SET credit = credit + ?, updated_at = ? WHERE id = ?').run(amount, transaction.timestamp, customer.id);
+            bumpRevision(db);
+            return transaction;
+        });
+        const transaction = execute();
         res.status(201).json(transaction);
     });
 
@@ -341,7 +375,9 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
             if (!last || last.type !== 'purchase') return null;
             estimatedKeg.undo(db, last);
             db.prepare('DELETE FROM transactions WHERE id = ?').run(last.id);
-            db.prepare('UPDATE customers SET balance = balance - ?, updated_at = ? WHERE id = ?').run(last.amount, new Date().toISOString(), last.customer_id);
+            // Restore the credit this purchase consumed, then remove only the debt it added.
+            db.prepare('UPDATE customers SET credit = credit + ?, balance = balance - ?, updated_at = ? WHERE id = ?')
+                .run(last.credit_consumed, last.amount - last.credit_consumed, new Date().toISOString(), last.customer_id);
             bumpRevision(db);
             return { id: last.id, productName: last.product_name, amount: last.amount };
         });
@@ -518,6 +554,7 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
                 return {
                     id: requireText(item.id, 'Kunde-ID', 64), name: requireText(item.name, 'Kundenavn', 120),
                     balance: Number.isSafeInteger(item.balance) ? item.balance : badRequest('Kundesaldo i sikkerhetskopien er ugyldig.'),
+                    credit: Number.isSafeInteger(item.credit) ? item.credit : 0,
                     archived: Boolean(item.archived), createdAt: requireText(item.createdAt, 'Opprettelsesdato', 40),
                     updatedAt: requireText(item.updatedAt, 'Endringsdato', 40)
                 };
@@ -548,8 +585,8 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
             const restore = db.transaction(() => {
                 db.prepare('DELETE FROM customers').run();
                 db.prepare('DELETE FROM products').run();
-                const addCustomer = db.prepare('INSERT INTO customers (id, name, balance, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
-                customers.forEach(customer => addCustomer.run(customer.id, customer.name, customer.balance, Number(customer.archived), customer.createdAt, customer.updatedAt));
+                const addCustomer = db.prepare('INSERT INTO customers (id, name, balance, credit, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+                customers.forEach(customer => addCustomer.run(customer.id, customer.name, customer.balance, customer.credit, Number(customer.archived), customer.createdAt, customer.updatedAt));
                 const addProduct = db.prepare('INSERT INTO products (id, name, price, icon, member, fat) VALUES (?, ?, ?, ?, ?, ?)');
                 products.forEach(product => addProduct.run(product.id, product.name, product.price, product.icon, Number(product.member), Number(product.fat)));
                 const addTransaction = db.prepare(`INSERT INTO transactions (id, customer_id, type, product_id, product_name, amount, price, timestamp, corrected, corrected_at, consumption_cycle_id, consumed_ml)

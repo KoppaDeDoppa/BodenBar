@@ -3,7 +3,7 @@ import {
 } from './storage.js';
 let elements = {};
 export function initElements() {
-    elements = Object.fromEntries(['currentTime', 'adminBtn', 'statRevenue', 'statPaid', 'statOutstanding', 'statCustomers', 'productsGrid', 'addCustomerBtn', 'activeCustomerDisplay', 'customerDetails', 'customerName', 'customerStatus', 'lastPurchase', 'customerBalance', 'undoBtn', 'correctBtn', 'historyBtn', 'tabActive', 'tabPaid', 'tabArchived', 'activeCustomerList', 'paidCustomerList', 'archivedCustomerList', 'settlementBtn', 'reportsBtn', 'modalsContainer'].map(k => [k, document.getElementById(k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()))]));
+    elements = Object.fromEntries(['currentTime', 'adminBtn', 'statRevenue', 'statPaid', 'statOutstanding', 'statCustomers', 'productsGrid', 'addCustomerBtn', 'activeCustomerDisplay', 'customerDetails', 'customerName', 'customerStatus', 'lastPurchase', 'customerBalance', 'undoBtn', 'correctBtn', 'historyBtn', 'creditBtn', 'tabActive', 'tabPaid', 'tabArchived', 'activeCustomerList', 'paidCustomerList', 'archivedCustomerList', 'settlementBtn', 'reportsBtn', 'modalsContainer'].map(k => [k, document.getElementById(k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()))]));
     elements.currentTime = document.getElementById('current-time');
     elements.adminBtn = document.getElementById('admin-btn');
     elements.statRevenue = document.getElementById('stat-revenue');
@@ -62,12 +62,14 @@ export function renderActiveCustomer(c) {
     if (displayButton) displayButton.disabled = displayButton.dataset.pending === 'true' ||
         !['staff', 'admin'].includes(storage.getRole()) || !c || c.archived ||
         !Number.isSafeInteger(c.balance) || c.balance <= 0;
+    const creditButton = document.getElementById('credit-btn');
+    if (creditButton) creditButton.disabled = !c || c.archived || !['staff', 'admin'].includes(storage.getRole());
     if (!elements.customerDetails) return;
     const none = document.getElementById('no-customer-selected');
     const mobileName = document.getElementById('mobile-customer-name');
     const mobileBalance = document.getElementById('mobile-customer-balance');
     if (mobileName) mobileName.textContent = c?.name || 'Ingen kunde valgt';
-    if (mobileBalance) mobileBalance.textContent = c ? formatCurrency(c.balance) : 'Velg en kunde først';
+    if (mobileBalance) mobileBalance.textContent = c ? customerBalanceText(c) : 'Velg en kunde først';
     if (!c) {
         if (none) none.hidden = false;
         elements.customerDetails.hidden = true;
@@ -76,10 +78,10 @@ export function renderActiveCustomer(c) {
     if (none) none.hidden = true;
     elements.customerDetails.hidden = false;
     elements.customerName.textContent = c.name;
-    elements.customerBalance.textContent = formatCurrency(c.balance);
+    elements.customerBalance.textContent = customerBalanceText(c);
     const t = storage.getCustomerTransactions(c.id);
     elements.lastPurchase.textContent = t[0] ? formatDateTime(t[0].timestamp) : '–';
-    elements.customerStatus.textContent = c.archived ? 'Arkivert' : c.balance > 0 ? 'Utestående' : storage.hasMadePayment(c.id) ? 'Betalt' : 'Aktiv';
+    elements.customerStatus.textContent = c.archived ? 'Arkivert' : c.balance > 0 ? 'Utestående' : c.credit > 0 ? 'Til gode' : storage.hasSettled(c.id) ? 'Betalt' : 'Aktiv';
     elements.undoBtn.disabled = !t.length;
     elements.correctBtn.disabled = !t.length;
     elements.historyBtn.disabled = false;
@@ -117,7 +119,7 @@ function renderItemCounts(items) {
 export function renderCustomerList(cs, active, onSelect, onArchive, onUnarchive, onDelete, archived = false, paid = false) {
     const counts = customerItemCounts();
     const list = archived ? elements.archivedCustomerList : paid ? elements.paidCustomerList : elements.activeCustomerList;
-    const filtered = cs.filter(c => archived ? c.archived : paid ? !c.archived && c.balance === 0 && storage.hasMadePayment(c.id) : !c.archived && (c.balance !== 0 || !storage.hasMadePayment(c.id)));
+    const filtered = cs.filter(c => archived ? c.archived : paid ? !c.archived && c.balance === 0 && storage.hasSettled(c.id) : !c.archived && (c.balance !== 0 || !storage.hasSettled(c.id)));
     if (paid) {
         const lastPaid = new Map();
         for (const t of storage.getTransactions()) {
@@ -127,7 +129,7 @@ export function renderCustomerList(cs, active, onSelect, onArchive, onUnarchive,
     } else {
         filtered.sort((a, b) => a.name.localeCompare(b.name));
     }
-    list.innerHTML = filtered.map(c => `<li data-customer-id="${c.id}" aria-selected="${c.id===active}"><div><div class="customer-name-line"><span class="customer-list-name">${escapeHtml(c.name)}</span>${renderItemCounts(counts.get(c.id))}</div><span class="customer-list-balance">${formatCurrency(c.balance)}</span></div><div><button type="button" data-action="${archived?'unarchive':'archive'}" aria-label="${archived?'Gjenopprett':'Arkiver'} kunde">${archived?'Gjenopprett':'Arkiver'}</button><button type="button" data-action="delete" aria-label="Slett kunde">Slett</button></div></li>`).join('') || '<li>Ingen kunder</li>';
+    list.innerHTML = filtered.map(c => `<li data-customer-id="${c.id}" aria-selected="${c.id===active}"><div><div class="customer-name-line"><span class="customer-list-name">${escapeHtml(c.name)}</span>${renderItemCounts(counts.get(c.id))}</div><span class="customer-list-balance">${customerBalanceText(c)}</span></div><div><button type="button" data-action="${archived?'unarchive':'archive'}" aria-label="${archived?'Gjenopprett':'Arkiver'} kunde">${archived?'Gjenopprett':'Arkiver'}</button><button type="button" data-action="delete" aria-label="Slett kunde">Slett</button></div></li>`).join('') || '<li>Ingen kunder</li>';
     list.querySelectorAll('[data-customer-id]').forEach(li => {
         li.onclick = e => {
             const id = li.dataset.customerId;
@@ -154,6 +156,23 @@ function escapeHtml(x) {
     const d = document.createElement('div');
     d.textContent = x;
     return d.innerHTML;
+}
+
+// Show saldo (debt) and til gode (credit) as separate amounts, never netted.
+// saldo = c.balance (>= 0, what they owe), credit = c.credit (>= 0, prepaid).
+// Credit is consumed by purchases first; adding credit never pays off debt.
+// Hide zero parts; fall back to "0 kr" when both are zero.
+function customerSaldoAndCredit(c) {
+    const credit = Number(c.credit) || 0;
+    const saldo = Math.max(Number(c.balance) || 0, 0);
+    return { saldo, credit };
+}
+function customerBalanceText(c) {
+    const { saldo, credit } = customerSaldoAndCredit(c);
+    const parts = [];
+    if (saldo > 0) parts.push(`Saldo: ${formatCurrency(saldo)}`);
+    if (credit > 0) parts.push(`Til gode: ${formatCurrency(credit)}`);
+    return parts.length ? parts.join('  ') : '0 kr';
 }
 export function showToast(message, type = 'info', duration = 3000) {
     let c = document.getElementById('toast-container');

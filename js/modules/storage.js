@@ -176,6 +176,14 @@ class Storage {
         await this.loadState(this.revision);
         return result.transaction || result;
     }
+    async addCredit(customerId, amount) {
+        const result = await this.request(`/transactions/credit/${encodeURIComponent(customerId)}`, {
+            method: 'POST',
+            body: JSON.stringify({ amount })
+        });
+        await this.loadState(this.revision);
+        return result.transaction || result;
+    }
     async displayPayment(customerId) {
         return this.request('/display/payment', {
             method: 'POST',
@@ -269,6 +277,11 @@ class Storage {
     }
     hasMadePayment(id) {
         return this.getCustomerTransactions(id).some(t => t.type === 'payment');
+    }
+    // A customer is "Betalt" only after an explicit debt settlement (Oppgjør),
+    // never as a side effect of credit being consumed to zero.
+    hasSettled(id) {
+        return this.getCustomerTransactions(id).some(t => t.type === 'payment' && t.productId === 'payment');
     }
     exportAllData() {
         return {

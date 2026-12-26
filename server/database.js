@@ -33,6 +33,7 @@ function openDatabase(filename = process.env.DATABASE_PATH || './data/bodenbar.s
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             balance INTEGER NOT NULL DEFAULT 0,
+            credit INTEGER NOT NULL DEFAULT 0,
             archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -72,6 +73,13 @@ function openDatabase(filename = process.env.DATABASE_PATH || './data/bodenbar.s
     // Upgrade existing Docker volumes as well as fresh databases.
     if (!db.pragma('table_info(products)').some(column => column.name === 'fat')) {
         db.exec('ALTER TABLE products ADD COLUMN fat INTEGER NOT NULL DEFAULT 0 CHECK (fat IN (0, 1))');
+    }
+    if (!db.pragma('table_info(customers)').some(column => column.name === 'credit')) {
+        db.exec('ALTER TABLE customers ADD COLUMN credit INTEGER NOT NULL DEFAULT 0');
+    }
+    // Track how much of each purchase was drawn from prepaid credit so undo restores it.
+    if (!db.pragma('table_info(transactions)').some(column => column.name === 'credit_consumed')) {
+        db.exec('ALTER TABLE transactions ADD COLUMN credit_consumed INTEGER NOT NULL DEFAULT 0');
     }
 
     estimatedKeg.initialise(db);
@@ -175,7 +183,7 @@ function getSettings(db) {
 
 function getState(db, user) {
     const customers = db.prepare('SELECT * FROM customers ORDER BY created_at, id').all().map(row => ({
-        id: row.id, name: row.name, balance: row.balance, archived: Boolean(row.archived),
+        id: row.id, name: row.name, balance: row.balance, credit: row.credit, archived: Boolean(row.archived),
         createdAt: row.created_at, updatedAt: row.updated_at
     }));
     const transactions = db.prepare('SELECT * FROM transactions ORDER BY sequence').all().map(row => ({
