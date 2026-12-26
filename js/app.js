@@ -360,10 +360,8 @@ function handleUndoLast() {
             return;
         }
 
-        // Update customer balance
-        const newBalance = customer.balance - removed.amount;
-        storage.updateCustomer(getActiveCustomerId(), { balance: newBalance });
-
+        // removeLastTransaction already reloaded state from the server;
+        // re-render from it so a reverted "Til gode" adjusts credit, not balance.
         renderActiveCustomer(storage.getCustomer(getActiveCustomerId()));
         renderCustomerLists();
         renderDashboard(storage.getDailyStats());

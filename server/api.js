@@ -372,12 +372,21 @@ function makeApi(db, { env = process.env, fetch: displayFetch = globalThis.fetch
     router.post('/transactions/undo/:customerId', ...staffOrAdmin, (req, res) => {
         const execute = db.transaction(() => {
             const last = db.prepare('SELECT * FROM transactions WHERE customer_id = ? ORDER BY sequence DESC LIMIT 1').get(req.params.customerId);
-            if (!last || last.type !== 'purchase') return null;
-            estimatedKeg.undo(db, last);
-            db.prepare('DELETE FROM transactions WHERE id = ?').run(last.id);
-            // Restore the credit this purchase consumed, then remove only the debt it added.
-            db.prepare('UPDATE customers SET credit = credit + ?, balance = balance - ?, updated_at = ? WHERE id = ?')
-                .run(last.credit_consumed, last.amount - last.credit_consumed, new Date().toISOString(), last.customer_id);
+            if (!last) return null;
+            if (last.type === 'purchase') {
+                estimatedKeg.undo(db, last);
+                db.prepare('DELETE FROM transactions WHERE id = ?').run(last.id);
+                // Restore the credit this purchase consumed, then remove only the debt it added.
+                db.prepare('UPDATE customers SET credit = credit + ?, balance = balance - ?, updated_at = ? WHERE id = ?')
+                    .run(last.credit_consumed, last.amount - last.credit_consumed, new Date().toISOString(), last.customer_id);
+            } else if (last.type === 'payment' && last.product_id === 'credit') {
+                // Angre til gode: fjern transakksen og trekk beløpet fra kundens til gode.
+                db.prepare('DELETE FROM transactions WHERE id = ?').run(last.id);
+                db.prepare('UPDATE customers SET credit = credit - ?, updated_at = ? WHERE id = ?')
+                    .run(last.amount, new Date().toISOString(), last.customer_id);
+            } else {
+                return null;
+            }
             bumpRevision(db);
             return { id: last.id, productName: last.product_name, amount: last.amount };
         });
